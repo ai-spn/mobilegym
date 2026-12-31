@@ -499,6 +499,36 @@ class GardenSlot {
       this.lastScreenshotAt = 0;
       return { ok: true, x: px, y: py };
     }
+    if (type === 'drag') {
+      const fx = Math.round(Math.max(0, Math.min(1, Number(payload.fromX ?? 0.5))) * VIEWPORT.width);
+      const fy = Math.round(Math.max(0, Math.min(1, Number(payload.fromY ?? 0.5))) * VIEWPORT.height);
+      const tx = Math.round(Math.max(0, Math.min(1, Number(payload.toX ?? 0.5))) * VIEWPORT.width);
+      const ty = Math.round(Math.max(0, Math.min(1, Number(payload.toY ?? 0.5))) * VIEWPORT.height);
+      const steps = Math.max(4, Math.min(24, Number(payload.steps || 10)));
+
+      // Check whether the start point is on a canvas/iframe game area vs normal scrollable DOM
+      const isCanvasLike = await this.page
+        .evaluate((x, y) => {
+          const el = document.elementFromPoint(x, y);
+          if (!el) return false;
+          const tag = el.tagName ? el.tagName.toUpperCase() : '';
+          return tag === 'CANVAS' || tag === 'IFRAME';
+        }, fx, fy)
+        .catch(() => false);
+
+      if (isCanvasLike) {
+        await this.page.mouse.move(fx, fy);
+        await this.page.mouse.down();
+        await this.page.mouse.move(tx, ty, { steps });
+        await this.page.mouse.up();
+      } else {
+        // On normal web pages (like wanyiwan homepage), drag acts like touch scroll
+        await this.page.mouse.move(fx, fy);
+        await this.page.mouse.wheel({ deltaX: fx - tx, deltaY: fy - ty });
+      }
+      this.lastScreenshotAt = 0;
+      return { ok: true, from: [fx, fy], to: [tx, ty], mode: isCanvasLike ? 'mouse-drag' : 'scroll' };
+    }
     if (type === 'wheel') {
       const dx = Number(payload.deltaX || 0);
       const dy = Number(payload.deltaY || 0);

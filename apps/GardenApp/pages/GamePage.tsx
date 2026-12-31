@@ -11,6 +11,8 @@ import {
   IcGame,
   IcSend,
   IcBack,
+  IcLeft,
+  IcRight,
   IcUp,
   IcDown,
   IcOnline,
@@ -62,7 +64,21 @@ export const GamePage: React.FC = () => {
   const [proxyReloadKey, setProxyReloadKey] = useState(0);
   const [textInput, setTextInput] = useState('');
   const [tapDot, setTapDot] = useState<{ x: number; y: number; ts: number } | null>(null);
+  const [dragLine, setDragLine] = useState<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const dragStartRef = useRef<{
+    pointerId: number;
+    clientX: number;
+    clientY: number;
+    rx: number;
+    ry: number;
+  } | null>(null);
+  const lastWheelAtRef = useRef(0);
 
   const isProxyMode = engineMode === 'proxy';
   const proxyRuntime = proxyStates[activeSlotId];
@@ -150,25 +166,107 @@ export const GamePage: React.FC = () => {
     setProxyReloadKey((k) => k + 1);
   };
 
-  const handleScreenPointerDown = async (e: React.PointerEvent<HTMLImageElement>) => {
-    if (!isPoolRunning || !imgRef.current) return;
-    const rect = imgRef.current.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const ry = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-    setTapDot({ x: rx * 100, y: ry * 100, ts: realNow() });
+  const getRelativePoint = (clientX: number, clientY: number) => {
+    const el = imgRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const rx = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const ry = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+    return { rx, ry };
+  };
+
+  const handleScreenPointerDown = (e: React.PointerEvent<HTMLImageElement>) => {
+    if (!isPoolRunning) return;
+    const pt = getRelativePoint(e.clientX, e.clientY);
+    if (!pt) return;
     try {
-      await gardenApi.sendInput(activeSlotId, { type: 'click', x: rx, y: ry });
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+    dragStartRef.current = {
+      pointerId: e.pointerId,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      rx: pt.rx,
+      ry: pt.ry,
+    };
+    setDragLine(null);
+  };
+
+  const handleScreenPointerMove = (e: React.PointerEvent<HTMLImageElement>) => {
+    const start = dragStartRef.current;
+    if (!start || start.pointerId !== e.pointerId) return;
+    const dx = e.clientX - start.clientX;
+    const dy = e.clientY - start.clientY;
+    if (Math.hypot(dx, dy) < 8) return;
+    const pt = getRelativePoint(e.clientX, e.clientY);
+    if (!pt) return;
+    setDragLine({
+      x1: start.rx * 100,
+      y1: start.ry * 100,
+      x2: pt.rx * 100,
+      y2: pt.ry * 100,
+    });
+  };
+
+  const handleScreenPointerUp = async (e: React.PointerEvent<HTMLImageElement>) => {
+    const start = dragStartRef.current;
+    if (!start || start.pointerId !== e.pointerId) return;
+    dragStartRef.current = null;
+    setDragLine(null);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+
+    const pt = getRelativePoint(e.clientX, e.clientY);
+    if (!pt) return;
+    const dist = Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY);
+
+    try {
+      if (dist < 8) {
+        setTapDot({ x: pt.rx * 100, y: pt.ry * 100, ts: realNow() });
+        await gardenApi.sendInput(activeSlotId, { type: 'click', x: pt.rx, y: pt.ry });
+      } else {
+        await gardenApi.sendInput(activeSlotId, {
+          type: 'drag',
+          fromX: start.rx,
+          fromY: start.ry,
+          toX: pt.rx,
+          toY: pt.ry,
+          steps: 10,
+        });
+      }
       bumpScreen();
     } catch (err) {
       setLastError(err instanceof Error ? err.message : String(err));
     }
   };
 
-  const handleScroll = async (deltaY: number) => {
+  const handleScreenPointerCancel = (e: React.PointerEvent<HTMLImageElement>) => {
+    const start = dragStartRef.current;
+    if (start && start.pointerId === e.pointerId) {
+      dragStartRef.current = null;
+      setDragLine(null);
+    }
+  };
+
+  const handleScreenWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!isPoolRunning) return;
+    const now = realNow();
+    if (now - lastWheelAtRef.current < 120) return;
+    lastWheelAtRef.current = now;
+    const deltaX = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX;
+    const deltaY = e.shiftKey && e.deltaX === 0 ? 0 : e.deltaY;
+    void gardenApi
+      .sendInput(activeSlotId, { type: 'wheel', deltaX, deltaY })
+      .then(bumpScreen)
+      .catch(() => {});
+  };
+
+  const handleScroll = async (deltaX: number, deltaY: number) => {
     if (!isPoolRunning) return;
     try {
-      await gardenApi.sendInput(activeSlotId, { type: 'wheel', deltaY });
+      await gardenApi.sendInput(activeSlotId, { type: 'wheel', deltaX, deltaY });
       bumpScreen();
     } catch {}
   };
@@ -370,7 +468,23 @@ export const GamePage: React.FC = () => {
               <>
                 <button
                   type="button"
-                  onClick={() => void handleScroll(-260)}
+                  onClick={() => void handleScroll(-220, 0)}
+                  className="p-1 rounded bg-[#142a31] text-slate-300 border border-[#1f3d46]"
+                  title="向左滚动"
+                >
+                  <IcLeft size={11} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleScroll(220, 0)}
+                  className="p-1 rounded bg-[#142a31] text-slate-300 border border-[#1f3d46]"
+                  title="向右滚动"
+                >
+                  <IcRight size={11} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleScroll(0, -260)}
                   className="p-1 rounded bg-[#142a31] text-slate-300 border border-[#1f3d46]"
                   title="向上滚动"
                 >
@@ -378,7 +492,7 @@ export const GamePage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleScroll(260)}
+                  onClick={() => void handleScroll(0, 260)}
                   className="p-1 rounded bg-[#142a31] text-slate-300 border border-[#1f3d46]"
                   title="向下滚动"
                 >
@@ -391,7 +505,10 @@ export const GamePage: React.FC = () => {
       </div>
 
       {/* Main Content Area: Scheme A (Live Screenshot) OR Scheme B (Same-Origin Reverse Proxy iframe) */}
-      <div className="flex-1 min-h-0 relative bg-[#071013] flex items-center justify-center overflow-hidden">
+      <div
+        onWheel={handleScreenWheel}
+        className="flex-1 min-h-0 relative bg-[#071013] flex items-center justify-center overflow-hidden"
+      >
         {!poolOnline ? (
           <div className="px-6 text-center">
             <IcOffline size={32} className="mx-auto mb-2 text-rose-400" />
@@ -453,15 +570,37 @@ export const GamePage: React.FC = () => {
             {lastError && <div className="mt-3 text-[11px] text-rose-400">{lastError}</div>}
           </div>
         ) : (
-          <div className="relative w-full h-full flex items-center justify-center">
+          <div className="relative w-full h-full flex items-center justify-center touch-none">
             <img
               ref={imgRef}
               src={screenSrc}
               alt="Live Game Screen"
               onPointerDown={handleScreenPointerDown}
+              onPointerMove={handleScreenPointerMove}
+              onPointerUp={handleScreenPointerUp}
+              onPointerCancel={handleScreenPointerCancel}
               draggable={false}
-              className="max-w-full max-h-full object-contain select-none cursor-crosshair"
+              className="max-w-full max-h-full object-contain select-none cursor-grab active:cursor-grabbing touch-none"
             />
+            {dragLine && (
+              <svg
+                className="pointer-events-none absolute inset-0 w-full h-full"
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+              >
+                <line
+                  x1={dragLine.x1}
+                  y1={dragLine.y1}
+                  x2={dragLine.x2}
+                  y2={dragLine.y2}
+                  stroke="#2dd4bf"
+                  strokeWidth="0.9"
+                  strokeDasharray="2 1.5"
+                />
+                <circle cx={dragLine.x1} cy={dragLine.y1} r="1.4" fill="#2dd4bf" />
+                <circle cx={dragLine.x2} cy={dragLine.y2} r="1.8" fill="#5eead4" />
+              </svg>
+            )}
             {tapDot && (
               <span
                 key={tapDot.ts}

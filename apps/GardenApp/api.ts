@@ -77,6 +77,7 @@ export const gardenApi = {
     slotId: string,
     payload:
       | { type: 'click'; x: number; y: number }
+      | { type: 'drag'; fromX: number; fromY: number; toX: number; toY: number; steps?: number }
       | { type: 'wheel'; deltaX?: number; deltaY: number }
       | { type: 'type'; text: string }
       | { type: 'key'; key: string }

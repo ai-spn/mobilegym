@@ -22,6 +22,7 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   ArrowUp,
   ArrowDown,
   Wifi,
@@ -55,6 +56,8 @@ export const IcEnter = LogIn;
 export const IcCheck = CheckCircle2;
 export const IcAlert = AlertCircle;
 export const IcBack = ArrowLeft;
+export const IcLeft = ArrowLeft;
+export const IcRight = ArrowRight;
 export const IcUp = ArrowUp;
 export const IcDown = ArrowDown;
 export const IcOnline = Wifi;
