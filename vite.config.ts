@@ -1430,13 +1430,29 @@ export default defineConfig(({ mode }) => {
       port: 3000,
       host: '0.0.0.0',
       allowedHosts: true as const,
+      proxy: {
+        '/api/garden': {
+          target: process.env.GARDEN_POOL_URL || 'http://127.0.0.1:3099',
+          changeOrigin: true,
+        },
+      },
       watch: {
         ignored: [
           '**/runs/**',
           '**/runs-old/**',
           '**/runs-*/**',
           '**/mobilegym-data/**',
+          '**/.garden-profiles/**',
+          '**/.garden-bridge-cache/**',
         ],
+      },
+    },
+    preview: {
+      proxy: {
+        '/api/garden': {
+          target: process.env.GARDEN_POOL_URL || 'http://127.0.0.1:3099',
+          changeOrigin: true,
+        },
       },
     },
     plugins: [

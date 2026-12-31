@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "lint": "eslint os/ apps/ && node scripts/lint_store_getters.mjs",
     "build:web-css": "tailwindcss -i web/tailwind.input.css -o web/tailwind.css --minify",
-    "watch:web-css": "tailwindcss -i web/tailwind.input.css -o web/tailwind.css --watch"
+    "watch:web-css": "tailwindcss -i web/tailwind.input.css -o web/tailwind.css --watch",
+    "garden-pool": "node scripts/garden_pool_server.mjs"
   },
   "dependencies": {
     "@googlemaps/js-api-loader": "^2.0.2",

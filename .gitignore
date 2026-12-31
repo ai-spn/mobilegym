@@ -79,3 +79,6 @@ mobilegym-rl/eval_results/
 mobilegym-rl/.rllm_local/
 mobilegym-rl/.pytest_cache/
 mobilegym-rl/**/*.egg-info/
+# GardenING browser pool runtime data
+.garden-profiles/
+.garden-bridge-cache/
