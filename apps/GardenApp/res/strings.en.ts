@@ -46,4 +46,12 @@ export const stringsEn: GardenStrings = {
   clearProfile: 'Clear Session',
   profileSaved: 'Session saved',
   profileEmpty: 'Clean',
+  engineModeTitle: 'Engine Mode (Scheme A / B)',
+  enginePool: 'A · Browser Pool',
+  engineProxy: 'B · Reverse Proxy',
+  enginePoolDesc: 'Isolated Chromium per slot, best anti-bot compatibility',
+  engineProxyDesc: 'Same-origin proxy iframe, ultra-light & native 60fps',
+  proxyOpenHint: 'Tap Load Proxy to open the real game in a same-origin iframe',
+  proxyLoadBtn: 'Load Proxy',
+  proxyCloseBtn: 'Close Proxy',
 };

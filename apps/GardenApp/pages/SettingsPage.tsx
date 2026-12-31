@@ -10,8 +10,10 @@ import { gardenApi } from '../api';
 
 export const SettingsPage: React.FC = () => {
   const t = useAppStrings(strings, stringsEn);
-  const { slots, health, poolOnline, busySlotId, setBusySlotId, refreshSlots, setLastError } =
+  const { slots, health, poolOnline, busySlotId, setBusySlotId, refreshSlots, setLastError, closeProxySlot } =
     useGardenPool();
+  const engineMode = useGardenStore((s) => s.engineMode);
+  const setEngineMode = useGardenStore((s) => s.setEngineMode);
   const preferredRenderMode = useGardenStore((s) => s.preferredRenderMode);
   const setPreferredRenderMode = useGardenStore((s) => s.setPreferredRenderMode);
   const refreshIntervalMs = useGardenStore((s) => s.refreshIntervalMs);
@@ -40,6 +42,7 @@ export const SettingsPage: React.FC = () => {
   const handleClearProfile = async (slotId: string) => {
     setBusySlotId(slotId);
     try {
+      closeProxySlot(slotId);
       await gardenApi.clearProfile(slotId);
       await refreshSlots();
     } catch (err) {
@@ -59,8 +62,39 @@ export const SettingsPage: React.FC = () => {
         <div className="text-sm font-semibold text-teal-200">{t.settingsTitle}</div>
         <div className="text-[10px] text-slate-400 mt-0.5">
           {poolOnline
-            ? `Chrome: ${health?.chromeExists ? 'OK' : 'Missing'} · Bridge: ${health?.bridgeLoaded ? 'app-client 已加载' : '未加载'}`
+            ? `Chrome: ${health?.chromeExists ? 'OK' : 'Missing'} · Proxy: ${health?.proxyEnabled ? 'ON' : 'OFF'} · Bridge: ${health?.bridgeLoaded ? 'OK' : 'OFF'}`
             : t.poolOfflineHint}
+        </div>
+      </div>
+
+      {/* Scheme A / Scheme B Engine Mode */}
+      <div>
+        <div className="text-xs font-semibold text-teal-200 mb-2">{t.engineModeTitle}</div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setEngineMode('pool')}
+            className={`p-2.5 rounded-xl border text-left ${
+              engineMode === 'pool'
+                ? 'bg-teal-500/20 border-teal-400/60 text-teal-100'
+                : 'bg-[#0f2026] border-[#1d3941] text-slate-400'
+            }`}
+          >
+            <div className="text-xs font-semibold">{t.enginePool}</div>
+            <div className="text-[10px] opacity-75 mt-0.5 leading-snug">{t.enginePoolDesc}</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setEngineMode('proxy')}
+            className={`p-2.5 rounded-xl border text-left ${
+              engineMode === 'proxy'
+                ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-100'
+                : 'bg-[#0f2026] border-[#1d3941] text-slate-400'
+            }`}
+          >
+            <div className="text-xs font-semibold">{t.engineProxy}</div>
+            <div className="text-[10px] opacity-75 mt-0.5 leading-snug">{t.engineProxyDesc}</div>
+          </button>
         </div>
       </div>
 
@@ -92,7 +126,7 @@ export const SettingsPage: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-[10px] text-slate-400 truncate mt-1">
-                  {slot.profileExists ? t.profileSaved : t.profileEmpty} · {slot.bridgeDetail}
+                  {slot.profileExists ? t.profileSaved : t.profileEmpty} · Cookie: {slot.proxyCookieCount ?? 0}
                 </div>
               </button>
 
@@ -150,7 +184,7 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Refresh Rate */}
+      {/* Refresh Rate (Scheme A) */}
       <div>
         <div className="text-xs font-semibold text-teal-200 mb-2">{t.refreshRateTitle}</div>
         <div className="grid grid-cols-4 gap-1.5">

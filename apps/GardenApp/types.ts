@@ -1,4 +1,5 @@
 export type GameRenderMode = 'auto' | 'lyra' | 'paladinx' | 'pc-runtime';
+export type GardenEngineMode = 'pool' | 'proxy';
 
 export type SlotStatus = 'stopped' | 'starting' | 'running' | 'error';
 export type BridgeState = 'idle' | 'waiting' | 'connected';
@@ -53,6 +54,7 @@ export interface GardenSlotSummary {
   bridgeDetail: string;
   snapshot: GardenResourceSnapshot | null;
   profileExists: boolean;
+  proxyCookieCount?: number;
   logCount: number;
   viewport: { width: number; height: number };
 }
@@ -80,6 +82,7 @@ export interface GardenPoolHealth {
   bridgeLoaded: boolean;
   bridgeError: string | null;
   extensionExists: boolean;
+  proxyEnabled?: boolean;
   defaultGameUrl: string;
   defaultHomeUrl: string;
 }

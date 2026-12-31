@@ -27,37 +27,66 @@ function formatCompact(val: number | null | undefined): string {
   return String(val);
 }
 
+const FALLBACK_SLOTS = [
+  { id: 'slot-1', name: '账号 1', status: 'stopped', bridgeState: 'idle' },
+  { id: 'slot-2', name: '账号 2', status: 'stopped', bridgeState: 'idle' },
+  { id: 'slot-3', name: '账号 3', status: 'stopped', bridgeState: 'idle' },
+  { id: 'slot-4', name: '账号 4', status: 'stopped', bridgeState: 'idle' },
+] as const;
+
 export const GamePage: React.FC = () => {
   const t = useAppStrings(strings, stringsEn);
-  const { poolOnline, slots, activeSlot, busySlotId, setBusySlotId, refreshSlots, lastError, setLastError } =
-    useGardenPool();
+  const {
+    poolOnline,
+    slots,
+    activeSlot,
+    busySlotId,
+    setBusySlotId,
+    refreshSlots,
+    lastError,
+    setLastError,
+    proxyStates,
+    openProxySlot,
+    closeProxySlot,
+    registerProxyIframe,
+  } = useGardenPool();
+
   const activeSlotId = useGardenStore((s) => s.activeSlotId);
   const setActiveSlotId = useGardenStore((s) => s.setActiveSlotId);
+  const engineMode = useGardenStore((s) => s.engineMode);
+  const setEngineMode = useGardenStore((s) => s.setEngineMode);
   const preferredRenderMode = useGardenStore((s) => s.preferredRenderMode);
   const refreshIntervalMs = useGardenStore((s) => s.refreshIntervalMs);
 
   const [screenTick, setScreenTick] = useState(0);
+  const [proxyReloadKey, setProxyReloadKey] = useState(0);
   const [textInput, setTextInput] = useState('');
   const [tapDot, setTapDot] = useState<{ x: number; y: number; ts: number } | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
-  const isRunning = activeSlot?.status === 'running';
-  const isStarting = activeSlot?.status === 'starting' || busySlotId === activeSlotId;
+  const isProxyMode = engineMode === 'proxy';
+  const proxyRuntime = proxyStates[activeSlotId];
+  const isProxyLoaded = Boolean(proxyRuntime?.loaded && proxyRuntime.url);
 
-  // Auto-refresh screen image when running
+  const isPoolRunning = activeSlot?.status === 'running';
+  const isPoolStarting = activeSlot?.status === 'starting' || busySlotId === activeSlotId;
+  const isActiveReady = isProxyMode ? isProxyLoaded : isPoolRunning;
+
+  // Auto-refresh screen image in Scheme A (pool mode)
   useEffect(() => {
-    if (!isRunning || refreshIntervalMs <= 0) return;
+    if (isProxyMode || !isPoolRunning || refreshIntervalMs <= 0) return;
     const id = window.setInterval(() => {
       setScreenTick((n) => n + 1);
     }, refreshIntervalMs);
     return () => window.clearInterval(id);
-  }, [isRunning, refreshIntervalMs, activeSlotId]);
+  }, [isProxyMode, isPoolRunning, refreshIntervalMs, activeSlotId]);
 
   const bumpScreen = useCallback(() => {
     window.setTimeout(() => setScreenTick((n) => n + 1), 220);
   }, []);
 
-  const handleStart = async () => {
+  // ---- Scheme A handlers ----
+  const handleStartPool = async () => {
     setBusySlotId(activeSlotId);
     setLastError(null);
     try {
@@ -74,7 +103,7 @@ export const GamePage: React.FC = () => {
     }
   };
 
-  const handleStop = async () => {
+  const handleStopPool = async () => {
     setBusySlotId(activeSlotId);
     try {
       await gardenApi.stopSlot(activeSlotId);
@@ -86,7 +115,7 @@ export const GamePage: React.FC = () => {
     }
   };
 
-  const handleNavigate = async (url: string) => {
+  const handleNavigatePool = async (url: string) => {
     setBusySlotId(activeSlotId);
     try {
       await gardenApi.navigateSlot(activeSlotId, url, preferredRenderMode);
@@ -100,7 +129,12 @@ export const GamePage: React.FC = () => {
   };
 
   const handleReload = async () => {
-    if (!isRunning) return;
+    if (isProxyMode) {
+      if (!isProxyLoaded) return;
+      setProxyReloadKey((k) => k + 1);
+      return;
+    }
+    if (!isPoolRunning) return;
     try {
       await gardenApi.sendInput(activeSlotId, { type: 'reload' });
       bumpScreen();
@@ -109,8 +143,15 @@ export const GamePage: React.FC = () => {
     }
   };
 
+  // ---- Scheme B handlers ----
+  const handleOpenProxy = (subPath: '/game/xjskp' | '/' = '/game/xjskp') => {
+    const url = gardenApi.buildProxyUrl(activeSlotId, subPath, preferredRenderMode);
+    openProxySlot(activeSlotId, url);
+    setProxyReloadKey((k) => k + 1);
+  };
+
   const handleScreenPointerDown = async (e: React.PointerEvent<HTMLImageElement>) => {
-    if (!isRunning || !imgRef.current) return;
+    if (!isPoolRunning || !imgRef.current) return;
     const rect = imgRef.current.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -125,7 +166,7 @@ export const GamePage: React.FC = () => {
   };
 
   const handleScroll = async (deltaY: number) => {
-    if (!isRunning) return;
+    if (!isPoolRunning) return;
     try {
       await gardenApi.sendInput(activeSlotId, { type: 'wheel', deltaY });
       bumpScreen();
@@ -134,7 +175,7 @@ export const GamePage: React.FC = () => {
 
   const handleSendText = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isRunning || !textInput) return;
+    if (!isPoolRunning || !textInput) return;
     const value = textInput;
     setTextInput('');
     try {
@@ -146,47 +187,59 @@ export const GamePage: React.FC = () => {
   };
 
   const handleSendKey = async (key: string) => {
-    if (!isRunning) return;
+    if (!isPoolRunning) return;
     try {
       await gardenApi.sendInput(activeSlotId, { type: 'key', key });
       bumpScreen();
     } catch {}
   };
 
-  const snap = activeSlot?.snapshot;
-  const screenSrc = isRunning
-    ? `/api/garden/slots/${encodeURIComponent(activeSlotId)}/screen?quality=68&tick=${screenTick}`
-    : '';
+  const snap = isProxyMode ? proxyRuntime?.snapshot : activeSlot?.snapshot;
+  const statusDetail = isProxyMode
+    ? proxyRuntime?.bridgeDetail || t.statusStopped
+    : activeSlot?.bridgeDetail || t.statusStopped;
+
+  const screenSrc =
+    !isProxyMode && isPoolRunning
+      ? `/api/garden/slots/${encodeURIComponent(activeSlotId)}/screen?quality=68&tick=${screenTick}`
+      : '';
+
+  const slotList = slots.length > 0 ? slots : FALLBACK_SLOTS;
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[#0a161a] text-[#e2f5f2]">
-      {/* Header + Slot Selector */}
+      {/* Header + Engine Switcher + Slot Selector */}
       <div className="px-3 pt-2 pb-2 bg-[#0f1f24] border-b border-[#1e3a42] shrink-0">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-1.5">
-            <span className="text-sm font-semibold tracking-wide text-teal-300">{t.appName}</span>
+        <div className="flex items-center justify-between gap-1 mb-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-sm font-semibold tracking-wide text-teal-300 shrink-0">{t.appName}</span>
             {poolOnline ? (
-              <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                <IcOnline size={10} />
-                {activeSlot?.bridgeDetail || t.statusStopped}
+              <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 truncate">
+                <IcOnline size={10} className="shrink-0" />
+                <span className="truncate">{statusDetail}</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">
+              <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30 shrink-0">
                 <IcOffline size={10} />
                 {t.poolOffline}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-1">
-            {!isRunning ? (
+
+          <div className="flex items-center gap-1 shrink-0">
+            {!isActiveReady ? (
               <button
                 type="button"
-                disabled={!poolOnline || isStarting}
-                onClick={handleStart}
+                disabled={!poolOnline || (!isProxyMode && isPoolStarting)}
+                onClick={isProxyMode ? () => handleOpenProxy('/game/xjskp') : handleStartPool}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-teal-500 text-slate-950 text-xs font-semibold disabled:opacity-40 active:scale-95"
               >
                 <IcPlay size={12} />
-                {isStarting ? t.statusStarting : t.startInstance}
+                {isProxyMode
+                  ? t.proxyLoadBtn
+                  : isPoolStarting
+                    ? t.statusStarting
+                    : t.startInstance}
               </button>
             ) : (
               <>
@@ -200,31 +253,55 @@ export const GamePage: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={handleStop}
+                  onClick={isProxyMode ? () => closeProxySlot(activeSlotId) : handleStopPool}
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-medium active:scale-95"
                 >
                   <IcStop size={11} />
-                  {t.stopInstance}
+                  {isProxyMode ? t.proxyCloseBtn : t.stopInstance}
                 </button>
               </>
             )}
           </div>
         </div>
 
+        {/* Scheme A / Scheme B Engine Toggle */}
+        <div className="grid grid-cols-2 gap-1.5 mb-2">
+          <button
+            type="button"
+            onClick={() => setEngineMode('pool')}
+            className={`py-1 px-2 rounded-lg text-[10px] font-semibold border transition-colors ${
+              engineMode === 'pool'
+                ? 'bg-teal-500/25 text-teal-200 border-teal-400/60'
+                : 'bg-[#12262c] text-slate-400 border-[#1d3941]'
+            }`}
+          >
+            {t.enginePool}
+          </button>
+          <button
+            type="button"
+            onClick={() => setEngineMode('proxy')}
+            className={`py-1 px-2 rounded-lg text-[10px] font-semibold border transition-colors ${
+              engineMode === 'proxy'
+                ? 'bg-cyan-500/25 text-cyan-200 border-cyan-400/60'
+                : 'bg-[#12262c] text-slate-400 border-[#1d3941]'
+            }`}
+          >
+            {t.engineProxy}
+          </button>
+        </div>
+
         {/* 4 Account Slots Switcher */}
         <div className="grid grid-cols-4 gap-1.5">
-          {(slots.length > 0
-            ? slots
-            : [
-                { id: 'slot-1', name: '账号 1', status: 'stopped', bridgeState: 'idle' },
-                { id: 'slot-2', name: '账号 2', status: 'stopped', bridgeState: 'idle' },
-                { id: 'slot-3', name: '账号 3', status: 'stopped', bridgeState: 'idle' },
-                { id: 'slot-4', name: '账号 4', status: 'stopped', bridgeState: 'idle' },
-              ]
-          ).map((slot) => {
+          {slotList.map((slot) => {
             const selected = slot.id === activeSlotId;
-            const dotColor =
-              slot.bridgeState === 'connected'
+            const pState = proxyStates[slot.id];
+            const dotColor = isProxyMode
+              ? pState?.bridgeState === 'connected'
+                ? 'bg-cyan-400'
+                : pState?.loaded
+                  ? 'bg-emerald-400'
+                  : 'bg-slate-600'
+              : slot.bridgeState === 'connected'
                 ? 'bg-teal-400'
                 : slot.status === 'running'
                   ? 'bg-emerald-400'
@@ -253,18 +330,24 @@ export const GamePage: React.FC = () => {
         </div>
 
         {/* Quick Nav Row */}
-        {isRunning && (
+        {isActiveReady && (
           <div className="flex items-center gap-1.5 mt-2">
+            {!isProxyMode && (
+              <button
+                type="button"
+                onClick={() => void gardenApi.sendInput(activeSlotId, { type: 'back' }).then(bumpScreen)}
+                className="px-2 py-1 rounded bg-[#142a31] text-[10px] text-slate-300 border border-[#1f3d46] flex items-center gap-1"
+              >
+                <IcBack size={10} />
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => void gardenApi.sendInput(activeSlotId, { type: 'back' }).then(bumpScreen)}
-              className="px-2 py-1 rounded bg-[#142a31] text-[10px] text-slate-300 border border-[#1f3d46] flex items-center gap-1"
-            >
-              <IcBack size={10} />
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleNavigate(DEFAULT_GAME_URL)}
+              onClick={() =>
+                isProxyMode
+                  ? handleOpenProxy('/game/xjskp')
+                  : void handleNavigatePool(DEFAULT_GAME_URL)
+              }
               className="px-2 py-1 rounded bg-[#142a31] text-[10px] text-teal-300 border border-[#1f3d46] flex items-center gap-1"
             >
               <IcGame size={10} />
@@ -272,34 +355,42 @@ export const GamePage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => void handleNavigate(DEFAULT_HOME_URL)}
+              onClick={() =>
+                isProxyMode
+                  ? handleOpenProxy('/')
+                  : void handleNavigatePool(DEFAULT_HOME_URL)
+              }
               className="px-2 py-1 rounded bg-[#142a31] text-[10px] text-slate-300 border border-[#1f3d46] flex items-center gap-1"
             >
               <IcHome size={10} />
               {t.goHomePage}
             </button>
             <div className="flex-1" />
-            <button
-              type="button"
-              onClick={() => void handleScroll(-260)}
-              className="p-1 rounded bg-[#142a31] text-slate-300 border border-[#1f3d46]"
-              title="向上滚动"
-            >
-              <IcUp size={11} />
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleScroll(260)}
-              className="p-1 rounded bg-[#142a31] text-slate-300 border border-[#1f3d46]"
-              title="向下滚动"
-            >
-              <IcDown size={11} />
-            </button>
+            {!isProxyMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleScroll(-260)}
+                  className="p-1 rounded bg-[#142a31] text-slate-300 border border-[#1f3d46]"
+                  title="向上滚动"
+                >
+                  <IcUp size={11} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleScroll(260)}
+                  className="p-1 rounded bg-[#142a31] text-slate-300 border border-[#1f3d46]"
+                  title="向下滚动"
+                >
+                  <IcDown size={11} />
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
 
-      {/* Live Game Screen Canvas */}
+      {/* Main Content Area: Scheme A (Live Screenshot) OR Scheme B (Same-Origin Reverse Proxy iframe) */}
       <div className="flex-1 min-h-0 relative bg-[#071013] flex items-center justify-center overflow-hidden">
         {!poolOnline ? (
           <div className="px-6 text-center">
@@ -308,7 +399,42 @@ export const GamePage: React.FC = () => {
             <div className="text-xs text-slate-400">{t.poolOfflineHint}</div>
             {lastError && <div className="mt-2 text-[10px] text-rose-400/80 break-all">{lastError}</div>}
           </div>
-        ) : !isRunning ? (
+        ) : isProxyMode ? (
+          /* Scheme B: Keep loaded slot iframes alive so switching slots/tabs preserves game state */
+          <>
+            {!isProxyLoaded && (
+              <div className="px-6 text-center">
+                <div className="w-12 h-12 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center mx-auto mb-3 text-cyan-300">
+                  <IcGame size={24} />
+                </div>
+                <div className="text-sm font-medium text-cyan-100 mb-1">{t.engineProxy}</div>
+                <div className="text-xs text-slate-400 mb-4 leading-relaxed">{t.proxyOpenHint}</div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenProxy('/game/xjskp')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-semibold shadow-lg active:scale-95"
+                >
+                  <IcPlay size={13} />
+                  {t.proxyLoadBtn} ({activeSlot?.name ?? activeSlotId})
+                </button>
+              </div>
+            )}
+            {Object.entries(proxyStates).map(([slotId, pState]) => {
+              if (!pState.loaded || !pState.url) return null;
+              const isCurrent = slotId === activeSlotId;
+              return (
+                <iframe
+                  key={`${slotId}-${isCurrent ? proxyReloadKey : 0}`}
+                  ref={(el) => registerProxyIframe(slotId, el)}
+                  src={pState.url}
+                  title={`Garden Proxy ${slotId}`}
+                  className={`w-full h-full border-0 bg-white ${isCurrent ? 'block' : 'hidden'}`}
+                  allow="autoplay; fullscreen; clipboard-read; clipboard-write"
+                />
+              );
+            })}
+          </>
+        ) : !isPoolRunning ? (
           <div className="px-6 text-center">
             <div className="w-12 h-12 rounded-2xl bg-teal-500/15 border border-teal-500/30 flex items-center justify-center mx-auto mb-3 text-teal-300">
               <IcGame size={24} />
@@ -317,12 +443,12 @@ export const GamePage: React.FC = () => {
             <div className="text-xs text-slate-400 mb-4 leading-relaxed">{t.notStartedDesc}</div>
             <button
               type="button"
-              disabled={isStarting}
-              onClick={handleStart}
+              disabled={isPoolStarting}
+              onClick={handleStartPool}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 text-slate-950 text-xs font-semibold shadow-lg shadow-teal-900/40 active:scale-95 disabled:opacity-50"
             >
               <IcPlay size={13} />
-              {isStarting ? t.statusStarting : `${t.startInstance} ${activeSlot?.name ?? activeSlotId}`}
+              {isPoolStarting ? t.statusStarting : `${t.startInstance} ${activeSlot?.name ?? activeSlotId}`}
             </button>
             {lastError && <div className="mt-3 text-[11px] text-rose-400">{lastError}</div>}
           </div>
@@ -348,7 +474,7 @@ export const GamePage: React.FC = () => {
       </div>
 
       {/* Resource Snapshot Bar */}
-      {isRunning && (
+      {isActiveReady && (
         <div className="px-2.5 py-1.5 bg-[#0e1e23] border-t border-[#1c363e] grid grid-cols-5 gap-1 text-center shrink-0">
           <div>
             <div className="text-[9px] text-slate-400">{t.resCoins}</div>
@@ -375,8 +501,8 @@ export const GamePage: React.FC = () => {
         </div>
       )}
 
-      {/* Keyboard Input Bar (for typing credentials / verification codes into the real game) */}
-      {isRunning && (
+      {/* Keyboard Input Bar (Scheme A only; Scheme B accepts direct iframe input) */}
+      {!isProxyMode && isPoolRunning && (
         <form
           onSubmit={handleSendText}
           data-keep-keyboard="true"

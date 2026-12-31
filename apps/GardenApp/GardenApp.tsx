@@ -35,14 +35,18 @@ const GardenShell: React.FC = () => {
       data-status-bar-foreground="light"
       data-navigation-bar-foreground="light"
     >
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-        <Routes>
-          <Route path="/" element={<GamePage />} />
-          <Route path="/tasks" element={<TasksPage />} />
-          <Route path="/logs" element={<LogsPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
+        <div className={`flex-1 min-h-0 flex flex-col overflow-hidden ${path === '/' ? '' : 'hidden'}`}>
+          <GamePage />
+        </div>
+        {path !== '/' && (
+          <Routes>
+            <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/logs" element={<LogsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        )}
       </div>
 
       {/* Bottom TabBar */}

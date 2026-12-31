@@ -10,23 +10,32 @@ import type { GardenLogEntry } from '../types';
 
 export const LogsPage: React.FC = () => {
   const t = useAppStrings(strings, stringsEn);
-  const { activeSlot, poolOnline } = useGardenPool();
+  const { activeSlot, poolOnline, proxyStates } = useGardenPool();
   const activeSlotId = useGardenStore((s) => s.activeSlotId);
-  const [logs, setLogs] = useState<GardenLogEntry[]>([]);
+  const engineMode = useGardenStore((s) => s.engineMode);
+  const [poolLogs, setPoolLogs] = useState<GardenLogEntry[]>([]);
+
+  const isProxyMode = engineMode === 'proxy';
 
   const fetchLogs = useCallback(async () => {
-    if (!poolOnline) return;
+    if (!poolOnline || isProxyMode) return;
     try {
       const list = await gardenApi.getLogs(activeSlotId);
-      setLogs(list);
+      setPoolLogs(list);
     } catch {}
-  }, [activeSlotId, poolOnline]);
+  }, [activeSlotId, poolOnline, isProxyMode]);
 
   useEffect(() => {
+    if (isProxyMode) return;
     void fetchLogs();
     const id = window.setInterval(() => void fetchLogs(), 2500);
     return () => window.clearInterval(id);
-  }, [fetchLogs]);
+  }, [fetchLogs, isProxyMode]);
+
+  const logs = isProxyMode ? (proxyStates[activeSlotId]?.logs ?? []) : poolLogs;
+  const detail = isProxyMode
+    ? proxyStates[activeSlotId]?.bridgeDetail ?? '--'
+    : activeSlot?.bridgeDetail ?? '--';
 
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-[#0a161a] text-[#e2f5f2]">
@@ -35,15 +44,19 @@ export const LogsPage: React.FC = () => {
           <div className="text-sm font-semibold text-teal-200">
             {t.logsTitle} · {activeSlot?.name ?? activeSlotId}
           </div>
-          <div className="text-[10px] text-slate-400">{activeSlot?.bridgeDetail ?? '--'}</div>
+          <div className="text-[10px] text-slate-400">
+            {isProxyMode ? t.engineProxy : t.enginePool} · {detail}
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void fetchLogs()}
-          className="p-1.5 rounded-lg bg-[#162d34] text-teal-200 border border-[#244750] active:scale-95"
-        >
-          <IcRefresh size={13} />
-        </button>
+        {!isProxyMode && (
+          <button
+            type="button"
+            onClick={() => void fetchLogs()}
+            className="p-1.5 rounded-lg bg-[#162d34] text-teal-200 border border-[#244750] active:scale-95"
+          >
+            <IcRefresh size={13} />
+          </button>
+        )}
       </div>
 
       <div

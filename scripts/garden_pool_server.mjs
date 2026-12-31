@@ -14,6 +14,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer from 'puppeteer';
 import { build as esbuild } from 'esbuild';
+import { createGardenProxy } from './garden_proxy.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -179,6 +180,7 @@ class GardenSlot {
       bridgeDetail: this.bridgeDetail,
       snapshot: this.snapshot,
       profileExists,
+      proxyCookieCount: gardenProxy.getSlotCookieCount(this.id),
       logCount: this.logs.length,
       viewport: VIEWPORT,
     };
@@ -592,16 +594,22 @@ class GardenSlot {
     if (this.status === 'running' || this.status === 'starting') {
       await this.stop();
     }
+    gardenProxy.clearSlotCookies(this.id);
     if (fs.existsSync(this.profileDir)) {
       fs.rmSync(this.profileDir, { recursive: true, force: true });
     }
     this.snapshot = null;
-    this.addLog('info', '已清除该槽位独立登录缓存');
+    this.addLog('info', '已清除该槽位独立登录缓存（含代理 Cookie）');
     return this.toSummary();
   }
 }
 
-// ---- Pool Registry ----
+// ---- Pool Registry & Scheme B Reverse Proxy ----
+
+const gardenProxy = createGardenProxy({
+  profilesRoot: PROFILES_ROOT,
+  getBridgeModules: () => bridgeModules,
+});
 
 const slots = new Map(SLOT_DEFS.map((d) => [d.id, new GardenSlot(d.id, d.name)]));
 
@@ -651,6 +659,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   const parsedUrl = new URL(req.url || '/', `http://${HOST}:${PORT}`);
+
+  // Scheme B: Same-origin reverse proxy for https://www.wanyiwan.top/*
+  if (parsedUrl.pathname.startsWith('/garden-proxy/')) {
+    return gardenProxy.handleHttpRequest(req, res);
+  }
+
   const pathname = parsedUrl.pathname.replace(/^\/api\/garden/, '') || '/';
 
   try {
@@ -662,9 +676,27 @@ const server = http.createServer(async (req, res) => {
         bridgeLoaded: bridgeModules.loaded,
         bridgeError: bridgeModules.error,
         extensionExists: fs.existsSync(EXTENSION_DIR),
+        proxyEnabled: true,
         defaultGameUrl: DEFAULT_GAME_URL,
         defaultHomeUrl: DEFAULT_HOME_URL,
       });
+    }
+
+    if (req.method === 'POST' && pathname === '/bridge-script/command') {
+      const body = await readJsonBody(req);
+      if (!body.command) {
+        return sendJson(res, 400, { ok: false, error: 'Missing command' });
+      }
+      if (!bridgeModules.buildCommandDispatchScript) {
+        return sendJson(res, 503, { ok: false, error: `桥接执行器未加载: ${bridgeModules.error || 'unknown'}` });
+      }
+      const requestId = `proxy-cmd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const code = bridgeModules.buildCommandDispatchScript({
+        requestId,
+        command: String(body.command),
+        params: body.params || {},
+      });
+      return sendJson(res, 200, { ok: true, requestId, code });
     }
 
     if (req.method === 'GET' && pathname === '/slots') {

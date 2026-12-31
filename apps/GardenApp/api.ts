@@ -115,6 +115,24 @@ export const gardenApi = {
     return data.slot;
   },
 
+  async getCommandScript(
+    command: GardenCommandName,
+    params?: Record<string, unknown>,
+  ): Promise<{ ok: boolean; requestId: string; code: string }> {
+    return requestJson<{ ok: boolean; requestId: string; code: string }>('/bridge-script/command', {
+      method: 'POST',
+      body: JSON.stringify({ command, params: params ?? {} }),
+    });
+  },
+
+  buildProxyUrl(slotId: string, subPath: '/game/xjskp' | '/' = '/game/xjskp', renderType?: GameRenderMode): string {
+    const base = `/garden-proxy/${encodeURIComponent(slotId)}${subPath}`;
+    if (subPath === '/game/xjskp' && renderType && renderType !== 'auto') {
+      return `${base}?renderType=${encodeURIComponent(renderType)}`;
+    }
+    return base;
+  },
+
   getScreenUrl(slotId: string, quality = 68): string {
     return `${API_BASE}/slots/${encodeURIComponent(slotId)}/screen?quality=${quality}&t=${realNow()}`;
   },

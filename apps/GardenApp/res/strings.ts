@@ -44,6 +44,14 @@ export const strings = {
   clearProfile: '清除登录态',
   profileSaved: '已保留独立登录态',
   profileEmpty: '无缓存',
+  engineModeTitle: '运行模式（方案 A / 方案 B）',
+  enginePool: '方案A·浏览器池',
+  engineProxy: '方案B·代理直嵌',
+  enginePoolDesc: '独立 Chrome 实例，兼容风控，支持多号挂机',
+  engineProxyDesc: '同源反代 iframe，极低内存、原生 60fps 交互',
+  proxyOpenHint: '点击「加载代理」在同源 iframe 中直接打开真实游戏',
+  proxyLoadBtn: '加载代理页',
+  proxyCloseBtn: '关闭代理',
 } as const;
 
 export type GardenStrings = Record<keyof typeof strings, string>;

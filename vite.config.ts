@@ -1435,6 +1435,11 @@ export default defineConfig(({ mode }) => {
           target: process.env.GARDEN_POOL_URL || 'http://127.0.0.1:3099',
           changeOrigin: true,
         },
+        '/garden-proxy': {
+          target: process.env.GARDEN_POOL_URL || 'http://127.0.0.1:3099',
+          changeOrigin: true,
+          ws: true,
+        },
       },
       watch: {
         ignored: [
@@ -1452,6 +1457,11 @@ export default defineConfig(({ mode }) => {
         '/api/garden': {
           target: process.env.GARDEN_POOL_URL || 'http://127.0.0.1:3099',
           changeOrigin: true,
+        },
+        '/garden-proxy': {
+          target: process.env.GARDEN_POOL_URL || 'http://127.0.0.1:3099',
+          changeOrigin: true,
+          ws: true,
         },
       },
     },
