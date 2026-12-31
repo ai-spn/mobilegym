@@ -44,11 +44,27 @@ export const gardenApi = {
 
   async startSlot(
     slotId: string,
-    options?: { url?: string; renderType?: GameRenderMode; loadExtension?: boolean },
+    options?: {
+      url?: string;
+      renderType?: GameRenderMode;
+      viewportPreset?: 'phone' | 'ipad' | 'ipad-landscape';
+      loadExtension?: boolean;
+    },
   ): Promise<GardenSlotSummary> {
     const data = await requestJson<{ ok: boolean; slot: GardenSlotSummary }>(
       `/slots/${encodeURIComponent(slotId)}/start`,
       { method: 'POST', body: JSON.stringify(options ?? {}) },
+    );
+    return data.slot;
+  },
+
+  async setViewport(
+    slotId: string,
+    preset: 'phone' | 'ipad' | 'ipad-landscape',
+  ): Promise<GardenSlotSummary> {
+    const data = await requestJson<{ ok: boolean; slot: GardenSlotSummary }>(
+      `/slots/${encodeURIComponent(slotId)}/viewport`,
+      { method: 'POST', body: JSON.stringify({ preset }) },
     );
     return data.slot;
   },

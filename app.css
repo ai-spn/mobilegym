@@ -91,16 +91,16 @@ body {
   touch-action: pan-x;
 }
 
-/* 固定手机模拟器尺寸 360×800，等比缩放适配视口 */
+/* 模拟器尺寸默认 360×800，支持通过 --sim-width / --sim-height 切换 iPad 平板模式 */
 #root {
-  width: 360px;
-  height: 800px;
+  width: var(--sim-width, 360px);
+  height: var(--sim-height, 800px);
   margin: auto;
   position: absolute;
   inset: 0;
   overflow: hidden;
   transform: translateZ(0) scale(var(--sim-scale, 1));
-  transition: filter 180ms ease;
+  transition: width 180ms ease, height 180ms ease, filter 180ms ease;
 }
 
 /* 当 skin 激活时，对 App 子树内图片资产应用滤镜（不影响 OS UI） */

@@ -63,6 +63,11 @@ export const GamePage: React.FC = () => {
   const [screenTick, setScreenTick] = useState(0);
   const [proxyReloadKey, setProxyReloadKey] = useState(0);
   const [textInput, setTextInput] = useState('');
+  const [deviceMode, setDeviceMode] = useState<'phone' | 'ipad' | 'ipad-landscape'>(() => {
+    const simDev = (window as unknown as { __SIM_DEVICE__?: { getMode?: () => string } }).__SIM_DEVICE__;
+    const m = simDev?.getMode?.();
+    return m === 'ipad' || m === 'ipad-landscape' ? m : 'phone';
+  });
   const [tapDot, setTapDot] = useState<{ x: number; y: number; ts: number } | null>(null);
   const [dragLine, setDragLine] = useState<{
     x1: number;
@@ -101,6 +106,20 @@ export const GamePage: React.FC = () => {
     window.setTimeout(() => setScreenTick((n) => n + 1), 220);
   }, []);
 
+  const handleSwitchDeviceMode = async (mode: 'phone' | 'ipad' | 'ipad-landscape') => {
+    setDeviceMode(mode);
+    const simDev = (window as unknown as { __SIM_DEVICE__?: { setMode?: (m: string) => void } }).__SIM_DEVICE__;
+    simDev?.setMode?.(mode);
+    if (poolOnline) {
+      try {
+        await gardenApi.setViewport(activeSlotId, mode);
+        if (!isProxyMode && isPoolRunning) {
+          bumpScreen();
+        }
+      } catch {}
+    }
+  };
+
   // ---- Scheme A handlers ----
   const handleStartPool = async () => {
     setBusySlotId(activeSlotId);
@@ -109,6 +128,7 @@ export const GamePage: React.FC = () => {
       await gardenApi.startSlot(activeSlotId, {
         url: DEFAULT_GAME_URL,
         renderType: preferredRenderMode,
+        viewportPreset: deviceMode,
       });
       await refreshSlots();
       setScreenTick((n) => n + 1);
@@ -362,30 +382,54 @@ export const GamePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Scheme A / Scheme B Engine Toggle */}
-        <div className="grid grid-cols-2 gap-1.5 mb-2">
-          <button
-            type="button"
-            onClick={() => setEngineMode('pool')}
-            className={`py-1 px-2 rounded-lg text-[10px] font-semibold border transition-colors ${
-              engineMode === 'pool'
-                ? 'bg-teal-500/25 text-teal-200 border-teal-400/60'
-                : 'bg-[#12262c] text-slate-400 border-[#1d3941]'
-            }`}
-          >
-            {t.enginePool}
-          </button>
-          <button
-            type="button"
-            onClick={() => setEngineMode('proxy')}
-            className={`py-1 px-2 rounded-lg text-[10px] font-semibold border transition-colors ${
-              engineMode === 'proxy'
-                ? 'bg-cyan-500/25 text-cyan-200 border-cyan-400/60'
-                : 'bg-[#12262c] text-slate-400 border-[#1d3941]'
-            }`}
-          >
-            {t.engineProxy}
-          </button>
+        {/* Scheme A / Scheme B Engine Toggle + Phone / iPad Mode Toggle */}
+        <div className="flex items-center gap-1.5 mb-2">
+          <div className="grid grid-cols-2 gap-1 flex-1">
+            <button
+              type="button"
+              onClick={() => setEngineMode('pool')}
+              className={`py-1 px-1.5 rounded-lg text-[10px] font-semibold border transition-colors truncate ${
+                engineMode === 'pool'
+                  ? 'bg-teal-500/25 text-teal-200 border-teal-400/60'
+                  : 'bg-[#12262c] text-slate-400 border-[#1d3941]'
+              }`}
+            >
+              {t.enginePool}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEngineMode('proxy')}
+              className={`py-1 px-1.5 rounded-lg text-[10px] font-semibold border transition-colors truncate ${
+                engineMode === 'proxy'
+                  ? 'bg-cyan-500/25 text-cyan-200 border-cyan-400/60'
+                  : 'bg-[#12262c] text-slate-400 border-[#1d3941]'
+              }`}
+            >
+              {t.engineProxy}
+            </button>
+          </div>
+          <div className="flex items-center gap-0.5 bg-[#0b181c] p-0.5 rounded-lg border border-[#1d3941] shrink-0">
+            {(
+              [
+                { id: 'phone', label: '手机' },
+                { id: 'ipad', label: 'iPad竖' },
+                { id: 'ipad-landscape', label: 'iPad横' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => void handleSwitchDeviceMode(opt.id)}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${
+                  deviceMode === opt.id
+                    ? 'bg-teal-500 text-slate-950 font-semibold'
+                    : 'text-slate-400 hover:text-teal-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* 4 Account Slots Switcher */}

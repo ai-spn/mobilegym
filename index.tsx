@@ -3,13 +3,56 @@ import './os/storageIsolationBootstrap';
 import './os/providers/bootstrap';
 import './os/providers/SmsReceiverBootstrap';
 
-// 等比缩放：保持 360×800 内部布局，视口不够时按比例缩小
+// 设备尺寸预设：默认手机 360×800，支持 iPad 竖屏 (768×1024) 与 iPad 横屏 (1024×768)
+type SimDeviceMode = 'phone' | 'ipad' | 'ipad-landscape';
+const SIM_DEVICE_PRESETS: Record<SimDeviceMode, { width: number; height: number }> = {
+  phone: { width: 360, height: 800 },
+  ipad: { width: 768, height: 1024 },
+  'ipad-landscape': { width: 1024, height: 768 },
+};
+const SIM_DEVICE_STORAGE_KEY = 'sim_device_mode';
+
+function resolveInitialDeviceMode(): SimDeviceMode {
+  try {
+    const param = new URLSearchParams(window.location.search).get('device');
+    if (param === 'phone' || param === 'ipad' || param === 'ipad-landscape') {
+      return param;
+    }
+    const saved = window.localStorage.getItem(SIM_DEVICE_STORAGE_KEY);
+    if (saved === 'phone' || saved === 'ipad' || saved === 'ipad-landscape') {
+      return saved;
+    }
+  } catch {}
+  return 'phone';
+}
+
+let currentDeviceMode: SimDeviceMode = resolveInitialDeviceMode();
+
 function updateSimScale() {
-  const scale = Math.min(window.innerWidth / 360, window.innerHeight / 800, 1);
+  const { width, height } = SIM_DEVICE_PRESETS[currentDeviceMode];
+  document.documentElement.style.setProperty('--sim-width', `${width}px`);
+  document.documentElement.style.setProperty('--sim-height', `${height}px`);
+  const scale = Math.min(window.innerWidth / width, window.innerHeight / height, 1);
   document.documentElement.style.setProperty('--sim-scale', String(scale));
 }
+
+function setSimDeviceMode(mode: SimDeviceMode) {
+  if (!SIM_DEVICE_PRESETS[mode]) return;
+  currentDeviceMode = mode;
+  try {
+    window.localStorage.setItem(SIM_DEVICE_STORAGE_KEY, mode);
+  } catch {}
+  updateSimScale();
+  window.dispatchEvent(new CustomEvent('sim-device-mode-change', { detail: { mode } }));
+}
+
 updateSimScale();
 window.addEventListener('resize', updateSimScale);
+(window as unknown as Record<string, unknown>).__SIM_DEVICE__ = {
+  getMode: () => currentDeviceMode,
+  setMode: setSimDeviceMode,
+  presets: SIM_DEVICE_PRESETS,
+};
 
 window.addEventListener('unhandledrejection', (event) => {
   console.error('[OS] Unhandled promise rejection:', event.reason);

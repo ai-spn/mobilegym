@@ -13,7 +13,6 @@ export const manifest: AppManifest = {
   icon: IcLauncher,
   iconBackground: 'linear-gradient(135deg, #0d9488 0%, #0f172a 100%)',
   iconForeground: '#5eead4',
-  designViewportWidth: 360,
   theme: {
     colors: {
       primary: '#2dd4bf',

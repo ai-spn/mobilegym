@@ -1,5 +1,6 @@
 export type GameRenderMode = 'auto' | 'lyra' | 'paladinx' | 'pc-runtime';
 export type GardenEngineMode = 'pool' | 'proxy';
+export type GardenDeviceMode = 'phone' | 'ipad' | 'ipad-landscape';
 
 export type SlotStatus = 'stopped' | 'starting' | 'running' | 'error';
 export type BridgeState = 'idle' | 'waiting' | 'connected';

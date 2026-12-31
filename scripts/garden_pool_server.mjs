@@ -34,7 +34,12 @@ const DEFAULT_HOME_URL = 'https://www.wanyiwan.top/';
 const DESKTOP_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 
-const VIEWPORT = { width: 420, height: 760, deviceScaleFactor: 1 };
+const VIEWPORT_PRESETS = {
+  phone: { width: 420, height: 760, deviceScaleFactor: 1 },
+  ipad: { width: 768, height: 960, deviceScaleFactor: 1 },
+  'ipad-landscape': { width: 1024, height: 680, deviceScaleFactor: 1 },
+};
+const DEFAULT_VIEWPORT_PRESET = 'phone';
 const MAX_LOGS_PER_SLOT = 150;
 
 const SLOT_DEFS = [
@@ -134,6 +139,8 @@ class GardenSlot {
     this.status = 'stopped'; // 'stopped' | 'starting' | 'running' | 'error'
     this.lastError = null;
     this.renderType = 'lyra';
+    this.viewportPreset = DEFAULT_VIEWPORT_PRESET;
+    this.viewport = { ...VIEWPORT_PRESETS[DEFAULT_VIEWPORT_PRESET] };
     this.currentUrl = applyRenderMode(DEFAULT_GAME_URL, this.renderType);
     this.pageTitle = '';
     this.startedAt = null;
@@ -182,7 +189,8 @@ class GardenSlot {
       profileExists,
       proxyCookieCount: gardenProxy.getSlotCookieCount(this.id),
       logCount: this.logs.length,
-      viewport: VIEWPORT,
+      viewportPreset: this.viewportPreset,
+      viewport: this.viewport,
     };
   }
 
@@ -285,6 +293,10 @@ class GardenSlot {
     if (options.renderType) {
       this.renderType = options.renderType;
     }
+    if (options.viewportPreset && VIEWPORT_PRESETS[options.viewportPreset]) {
+      this.viewportPreset = options.viewportPreset;
+      this.viewport = { ...VIEWPORT_PRESETS[options.viewportPreset] };
+    }
     const targetUrl = applyRenderMode(options.url || this.currentUrl || DEFAULT_GAME_URL, this.renderType);
     this.currentUrl = targetUrl;
 
@@ -297,7 +309,7 @@ class GardenSlot {
         '--disable-setuid-sandbox',
         '--disable-dev-shm-usage',
         '--disable-blink-features=AutomationControlled',
-        `--window-size=${VIEWPORT.width},${VIEWPORT.height}`,
+        `--window-size=${this.viewport.width},${this.viewport.height}`,
       ];
 
       if (options.loadExtension && fs.existsSync(EXTENSION_DIR)) {
@@ -310,7 +322,7 @@ class GardenSlot {
         executablePath: fs.existsSync(CHROME_PATH) ? CHROME_PATH : undefined,
         headless: 'new',
         userDataDir: this.profileDir,
-        defaultViewport: VIEWPORT,
+        defaultViewport: this.viewport,
         args,
       });
 
@@ -329,7 +341,7 @@ class GardenSlot {
       const pages = await browser.pages();
       const page = pages[0] || (await browser.newPage());
       this.page = page;
-      await page.setViewport(VIEWPORT);
+      await page.setViewport(this.viewport);
       await page.setUserAgent(DESKTOP_UA);
 
       // Expose host bridge callback (works in main frame; iframes relay via postMessage to top)
@@ -485,6 +497,20 @@ class GardenSlot {
     return this.screenshotInFlight;
   }
 
+  async setViewportPreset(preset) {
+    if (!VIEWPORT_PRESETS[preset]) {
+      throw new Error(`Unsupported viewport preset: ${preset}`);
+    }
+    this.viewportPreset = preset;
+    this.viewport = { ...VIEWPORT_PRESETS[preset] };
+    if (this.page && !this.page.isClosed()) {
+      await this.page.setViewport(this.viewport);
+      this.lastScreenshotAt = 0;
+    }
+    this.addLog('info', `切换视口: ${preset} (${this.viewport.width}x${this.viewport.height})`);
+    return this.toSummary();
+  }
+
   async handleInput(payload) {
     if (!this.page || this.page.isClosed()) {
       throw new Error('实例未运行');
@@ -493,17 +519,17 @@ class GardenSlot {
     if (type === 'click') {
       const rx = Math.max(0, Math.min(1, Number(payload.x ?? 0.5)));
       const ry = Math.max(0, Math.min(1, Number(payload.y ?? 0.5)));
-      const px = Math.round(rx * VIEWPORT.width);
-      const py = Math.round(ry * VIEWPORT.height);
+      const px = Math.round(rx * this.viewport.width);
+      const py = Math.round(ry * this.viewport.height);
       await this.page.mouse.click(px, py);
       this.lastScreenshotAt = 0;
       return { ok: true, x: px, y: py };
     }
     if (type === 'drag') {
-      const fx = Math.round(Math.max(0, Math.min(1, Number(payload.fromX ?? 0.5))) * VIEWPORT.width);
-      const fy = Math.round(Math.max(0, Math.min(1, Number(payload.fromY ?? 0.5))) * VIEWPORT.height);
-      const tx = Math.round(Math.max(0, Math.min(1, Number(payload.toX ?? 0.5))) * VIEWPORT.width);
-      const ty = Math.round(Math.max(0, Math.min(1, Number(payload.toY ?? 0.5))) * VIEWPORT.height);
+      const fx = Math.round(Math.max(0, Math.min(1, Number(payload.fromX ?? 0.5))) * this.viewport.width);
+      const fy = Math.round(Math.max(0, Math.min(1, Number(payload.fromY ?? 0.5))) * this.viewport.height);
+      const tx = Math.round(Math.max(0, Math.min(1, Number(payload.toX ?? 0.5))) * this.viewport.width);
+      const ty = Math.round(Math.max(0, Math.min(1, Number(payload.toY ?? 0.5))) * this.viewport.height);
       const steps = Math.max(4, Math.min(24, Number(payload.steps || 10)));
 
       // Check whether the start point is on a canvas/iframe game area vs normal scrollable DOM
@@ -798,6 +824,12 @@ const server = http.createServer(async (req, res) => {
         }
         const result = await slot.dispatchCommand(String(body.command), body.params || {});
         return sendJson(res, 200, result);
+      }
+
+      if (req.method === 'POST' && action === 'viewport') {
+        const body = await readJsonBody(req);
+        const summary = await slot.setViewportPreset(String(body.preset || 'phone'));
+        return sendJson(res, 200, { ok: true, slot: summary });
       }
 
       if (req.method === 'POST' && action === 'clear-profile') {
